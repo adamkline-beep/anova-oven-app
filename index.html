@@ -162,7 +162,7 @@ main{padding:var(--pad);max-width:640px;margin:0 auto}
 .seqbar{background:var(--surface);border:1px solid var(--ember);border-radius:14px;
   padding:14px 15px;margin-bottom:14px}
 .seqwhat{font-size:14.5px;line-height:1.45;color:var(--text);margin-bottom:11px}
-.seqbar .row{display:flex;gap:9px}
+.seqbar .row{display:flex;flex-direction:column;gap:9px}
 .seqbar .btn{flex:1;margin:0}
 .trow{display:flex;align-items:center;gap:9px;margin-top:9px}
 .tbtn{font-size:13px;padding:6px 11px;border-radius:8px;background:var(--raised);
@@ -507,7 +507,7 @@ const el = (t, c) => { const n = document.createElement(t); if (c) n.className =
 const cookUuid = () => 'android-' + uuid();
 // Bumped with CACHE in sw.js on every deploy. Shown in Setup and included in
 // the raw dump, because "is this the new build?" has cost several test runs.
-const APP_BUILD = 'oven-v43';
+const APP_BUILD = 'oven-v44';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -855,7 +855,17 @@ function userStage(stages, i){
 
 function drawSeqBar(){
   const bar = $('#seqBar'); if (!bar) return;
-  if (!seq){ bar.style.display = 'none'; return; }
+  const cookingNow = !!(snap && snap.cook);
+  // No sequence, but the oven is cooking something this app sent: still offer
+  // every stage of it, so moving on never depends on the oven's own plan.
+  if (!seq){
+    if (!(cookingNow && lastRun && lastRun.stages.length > 1)){ bar.style.display = 'none'; return; }
+    bar.style.display = 'block';
+    $('#seqWhat').textContent = lastRun.name + ' — tap a stage to switch the oven to it now.';
+    const btns = $('#seqBtns'); btns.innerHTML = '';
+    btns.appendChild(stageJumpRow(lastRun.stages, -1));
+    return;
+  }
   bar.style.display = 'block';
   const n = seq.idx + 1, of = seq.stages.length;
   const st = seq.stages[seq.idx];
@@ -863,7 +873,10 @@ function drawSeqBar(){
 
   let line;
   if (seq.phase === 'waiting')
-    line = 'Paused before stage ' + n + ' of ' + of + ' — get the food in, then tap Continue.';
+    line = (seq.note ? seq.note + ' ' : '') +
+      'Paused before stage ' + n + ' of ' + of + ' (' + t + '°' + store.unit + ') — tap Continue to start it.';
+  else if (seq.phase === 'switching')
+    line = 'Stopping the oven, then starting stage ' + n + ' of ' + of + ' — ' + t + '°' + store.unit + '.';
   else if (seq.phase === 'sending')
     line = 'Starting stage ' + n + ' of ' + of + ' — ' + t + '°' + store.unit + '.';
   else {
@@ -882,13 +895,43 @@ function drawSeqBar(){
 
   const btns = $('#seqBtns'); btns.innerHTML = '';
   if (seq.phase === 'waiting'){
-    const go2 = el('button','btn go'); go2.textContent = 'Continue';
+    const go2 = el('button','btn go'); go2.textContent = 'Continue — stage ' + n;
     go2.onclick = seqContinue;
     btns.appendChild(go2);
+  } else if (seq.idx + 1 < of){
+    const nx = el('button','btn go'); nx.textContent = 'Next stage now';
+    nx.onclick = () => seqJump(seq.idx + 1);
+    btns.appendChild(nx);
   }
+  if (seq.phase === 'running' && st.timer > 0){
+    const tr = el('div'); tr.style.cssText = 'display:flex;gap:8px;width:100%';
+    [[-60,'−1 min'],[60,'+1 min'],[300,'+5 min']].forEach(([d, lbl]) => {
+      const b = el('button','btn slim'); b.style.cssText = 'flex:1;margin:0';
+      b.textContent = lbl; b.onclick = () => seqAddTime(d);
+      tr.appendChild(b);
+    });
+    btns.appendChild(tr);
+  }
+  btns.appendChild(stageJumpRow(seq.stages, seq.phase === 'waiting' ? -1 : seq.idx));
   const x = el('button','btn slim'); x.textContent = 'Stop sequencing';
   x.onclick = () => { seqStop(''); toast('Sequence cancelled — the oven keeps doing whatever it is doing'); };
   btns.appendChild(x);
+}
+
+// One button per stage; tapping one switches the oven to it immediately.
+function stageJumpRow(stages, current){
+  const row = el('div');
+  row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;width:100%';
+  stages.forEach((s, i) => {
+    const b = el('button','btn slim');
+    b.style.cssText = 'flex:1;margin:0;min-width:28%';
+    b.textContent = (i === current ? '▶ ' : '') + (i + 1) + ' · ' +
+      Math.round(store.unit === 'F' ? toF(s) : toC(s)) + '°';
+    b.setAttribute('aria-label', 'Go to stage ' + (i + 1) + ' now');
+    b.onclick = () => seqJump(i);
+    row.appendChild(b);
+  });
+  return row;
 }
 
 function drawScale(cur, set, wet, u){
@@ -2201,19 +2244,69 @@ function seqLoad(){
   catch { seq = null; }
 }
 
-function startSequence(r){
+// The last recipe sent, whichever way. Kept so the cook screen can always offer
+// to jump to any of its stages - even after a whole-plan send, a reload, or a
+// sequence that was cancelled - instead of leaving only "Stop cooking".
+let lastRun = null;
+function lastRunSave(r){
+  lastRun = { id: r.id, name: r.name || 'Recipe', stages: JSON.parse(JSON.stringify(r.stages)) };
+  try { localStorage.setItem('anova.lastRun', JSON.stringify(lastRun)); } catch {}
+}
+try { const v = JSON.parse(localStorage.getItem('anova.lastRun') || 'null'); if (v && v.stages) lastRun = v; } catch {}
+
+function newSeq(r, idx){
+  return {
+    id: r.id, name: r.name || 'Recipe',
+    stages: JSON.parse(JSON.stringify(r.stages)),
+    idx: idx || 0, phase: 'sending', cookId: null, lastLeft: null, lastLeftAt: null,
+    sawTimer: false, zeroAt: null, startedAt: Date.now(), note: ''
+  };
+}
+
+function startSequence(r, startIdx){
   if (!device){ toast('Not connected to the oven'); return; }
   const errs = validate(r);
   if (errs.length){ fail('Not sent — ' + errs.join('  ')); return; }
-  seq = {
-    id: r.id, name: r.name || 'Recipe',
-    stages: JSON.parse(JSON.stringify(r.stages)),
-    idx: 0, phase: 'sending', cookId: null, lastLeft: null,
-    sawTimer: false, zeroAt: null, startedAt: Date.now()
-  };
+  lastRunSave(r);
+  seq = newSeq(r, startIdx || 0);
   seqSave();
   go('cook');
   seqSend();
+}
+
+// Go to stage i right now, whatever the oven or the sequence is doing. If the
+// oven is cooking, stop it first and send the stage once it has stopped (or
+// after a few seconds regardless) - starting over a running cook is not
+// something this oven has been seen to accept.
+function seqJump(i){
+  if (!device){ toast('Not connected to the oven'); return; }
+  if (!seq){
+    if (!lastRun) return;
+    seq = newSeq(lastRun, i);
+  }
+  if (i < 0 || i >= seq.stages.length) return;
+  seq.idx = i; seq.note = '';
+  const cooking = !!(snap && snap.cook);
+  if (cooking){
+    seq.phase = 'switching'; seq.switchAt = Date.now();
+    seqSave();
+    stoppedAt = Date.now();
+    send({ command:'CMD_APO_STOP', requestId: uuid(), payload:{ id: device.id, type:'CMD_APO_STOP' } });
+    toast('Switching to stage ' + (i + 1));
+    renderCook();
+  } else {
+    seqSend();
+  }
+}
+
+// Something went wrong: never drop the sequence. Park it before stage idx with
+// the reason shown, so Continue and every stage button stay on screen.
+function seqPause(idx, why){
+  seq.idx = Math.min(idx, seq.stages.length - 1);
+  seq.phase = 'waiting'; seq.note = why || '';
+  seqSave();
+  if (why) fail(why);
+  renderCook();
 }
 
 // One stage, sent as a complete little cook of its own.
@@ -2230,6 +2323,7 @@ function seqSend(){
   seq.sawTimer = false; seq.zeroAt = null; seq.startedAt = Date.now();
   seqSave();
 
+  seq.note = '';
   const ok = send({
     command: 'CMD_APO_START', requestId: reqId,
     payload: { id: device.id, type: 'CMD_APO_START', payload: {
@@ -2239,9 +2333,38 @@ function seqSend(){
       stages: stages
     } }
   });
-  if (!ok){ seqStop('Nothing was sent — not connected.'); return; }
+  if (!ok){ seqPause(seq.idx, 'Stage ' + (seq.idx + 1) + ' was not sent — not connected. Reconnect, then tap Continue.'); return; }
   toast('Stage ' + (seq.idx + 1) + ' of ' + seq.stages.length + ' sent');
   renderCook();
+}
+
+// Keep a stage's heat on with no timer, so the oven sits at temperature.
+function seqPark(stage){
+  if (!stage || !device) return;
+  const st = Object.assign({}, stage, { hold: false, timer: 0, probe: 0 });
+  send({
+    command: 'CMD_APO_START', requestId: uuid(),
+    payload: { id: device.id, type: 'CMD_APO_START', payload: {
+      cookId: cookUuid(), cookerId: device.id, cookableId: '',
+      title: seq.name + ' — holding hot',
+      type: device.type || 'oven_v1', originSource: 'api', cookableType: 'manual',
+      stages: stagePair(st, true, st.mode !== 'wet')
+    } }
+  });
+}
+
+// Add (or with a negative number, take off) time on the stage that is running,
+// by restarting it with the new remainder. The oven is already at temperature,
+// so its preheat clears almost at once.
+function seqAddTime(sec){
+  if (!seq || seq.phase !== 'running') return;
+  const st = seq.stages[seq.idx];
+  const left = seq.lastLeft != null
+    ? seq.lastLeft - (Date.now() - (seq.lastLeftAt || Date.now())) / 1000
+    : (st.timer || 0);
+  st.timer = Math.max(60, Math.round(left + sec));
+  toast((sec > 0 ? 'Adding ' : 'Taking off ') + Math.abs(sec / 60) + ' min');
+  seqJump(seq.idx);
 }
 
 function seqStop(why){
@@ -2251,8 +2374,8 @@ function seqStop(why){
 }
 
 function seqContinue(){
-  if (!seq || seq.phase !== 'waiting') return;
-  seqSend();
+  if (!seq) return;
+  seqJump(seq.idx);
 }
 
 // Driven by each state message. The oven does not tell us a stage "finished",
@@ -2263,8 +2386,16 @@ function seqTick(){
   if (!seq || !snap) return;
   const cooking = !!snap.cook;
   const tm = (snap.nodes && snap.nodes.timer) || {};
+  if (seq.phase === 'switching'){
+    // Wait for the stop to land, but never more than 8s.
+    if (!cooking || Date.now() - seq.switchAt > 8000) seqSend();
+    return;
+  }
+  if (seq.phase === 'waiting') return;
+
   if (tm.mode === 'running' && tm.current != null){
     seq.lastLeft = tm.current;
+    seq.lastLeftAt = Date.now();
     seq.sawTimer = true;
     seq.zeroAt = null;
   }
@@ -2278,7 +2409,7 @@ function seqTick(){
     if (cooking){ seq.phase = 'running'; seqSave(); renderCook(); }
     // Nothing started after 30s: the oven refused it, silently as ever.
     else if (Date.now() - seq.startedAt > 30000){
-      seqStop('The oven never started stage ' + (seq.idx + 1) + '. Sequence stopped.');
+      seqPause(seq.idx, 'The oven never started stage ' + (seq.idx + 1) + '. Tap Continue to try again, or pick a stage.');
     }
     return;
   }
@@ -2290,13 +2421,19 @@ function seqTick(){
     // oven is lingering. Give the oven 15s to tidy up before stepping in.
     const timerDone = timed && seq.sawTimer && seq.zeroAt && (Date.now() - seq.zeroAt > 15000);
     if (cooking && !timerDone) return;
-    const ranOut = !timed || timerDone || seq.lastLeft == null || seq.lastLeft <= 10;
+    // State messages are not continuous, so the last timer reading can be
+    // well out of date. Count the time since it was read.
+    const left = seq.lastLeft == null ? null
+      : seq.lastLeft - (Date.now() - (seq.lastLeftAt || Date.now())) / 1000;
+    const ranOut = !timed || timerDone || left == null || left <= 60;
     if (!ranOut){
-      // If we sent the stop ourselves, say so rather than asking.
+      // Ended with time on the clock. Do not carry on by ourselves, but do not
+      // drop the sequence either: park before the next stage, buttons showing.
       const ours = Date.now() - stoppedAt < 20000;
-      seqStop(ours
-        ? 'You stopped the oven, so the sequence stopped at stage ' + (seq.idx + 1) + '.'
-        : 'Stage ' + (seq.idx + 1) + ' ended early — stopped at the oven? Sequence stopped.');
+      const nxt = Math.min(seq.idx + 1, seq.stages.length - 1);
+      seqPause(nxt, (ours ? 'You stopped stage ' : 'Stage ') + (seq.idx + 1) +
+        (ours ? '.' : ' ended early — stopped at the oven?') +
+        ' Tap Continue for stage ' + (nxt + 1) + ', pick another stage, or Stop sequencing.');
       return;
     }
     if (seq.idx + 1 >= seq.stages.length){
@@ -2307,7 +2444,16 @@ function seqTick(){
     }
     seq.idx++;
     const next = seq.stages[seq.idx];
-    if (next.hold){ seq.phase = 'waiting'; seqSave(); renderCook(); toast('Waiting for you'); }
+    if (next.hold){
+      // A pause is where the food goes in. Letting the oven switch off here
+      // throws away the heat in the steel - so keep the stage just finished
+      // running, untimed, until Continue.
+      seqPark(seq.stages[seq.idx - 1]);
+      seq.phase = 'waiting'; seq.note = 'Holding at ' +
+        Math.round(store.unit === 'F' ? toF(seq.stages[seq.idx - 1]) : toC(seq.stages[seq.idx - 1])) +
+        '°' + store.unit + ' until you are ready.';
+      seqSave(); renderCook(); toast('Ready for you — oven held hot');
+    }
     else seqSend();
   }
 }
@@ -2316,6 +2462,7 @@ function runRecipe(r){
   if (!device){ toast('Not connected to the oven'); return; }
   const errs = validate(r);
   if (errs.length){ fail('Not sent — ' + errs.join('  ')); return; }
+  lastRunSave(r);
 
   // A preheat before every DRY stage, paired to it by id. Sous vide stages get
   // no preheat: the oven holds a wet-bulb temperature and there is nothing to
@@ -2420,6 +2567,20 @@ function confirmRun(r){
     whole.style.marginTop = '10px';
     whole.onclick = () => { closeSheet(); runRecipe(r); };
     inner.appendChild(whole);
+
+    // Start partway through - after a failed run, or with the oven already hot.
+    const sh = el('div','hint'); sh.style.marginTop = '14px';
+    sh.textContent = 'Or start at a later stage:';
+    inner.appendChild(sh);
+    const row = el('div','row'); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:6px';
+    r.stages.forEach((s, i) => {
+      if (i === 0) return;
+      const b = el('button','btn slim'); b.style.cssText = 'flex:1;margin:0;min-width:30%';
+      b.textContent = 'Stage ' + (i + 1) + ' · ' + Math.round(store.unit === 'F' ? toF(s) : toC(s)) + '°';
+      b.onclick = () => { closeSheet(); startSequence(r, i); };
+      row.appendChild(b);
+    });
+    inner.appendChild(row);
   }
 
   const no = el('button','btn slim'); no.textContent = 'Not now';
@@ -2876,6 +3037,9 @@ if (!wakeSupported()){
   $('#wakeHint').textContent = 'This browser cannot hold the screen on. Install the app to your home screen, or set the screen timeout in Android settings.';
 }
 seqLoad();
+// Time-based steps (switching, a start that never lands) must not wait for
+// the oven's next state message, which can be a long way off.
+setInterval(() => { if (seq && (seq.phase === 'switching' || seq.phase === 'sending')) seqTick(); }, 1000);
 renderAll();
 if (store.token) connect(); else go('setup');
 
