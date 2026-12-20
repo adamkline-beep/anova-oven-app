@@ -322,6 +322,39 @@
           "hold": false
         }
       ]
+    },
+    {
+      "name": "Czechoslovakian cookies",
+      "servings": "24 bars, 8x8 pan",
+      "source": "Sarah, Ugly Duckling House, from her grandmother Dorothy Fojtik. https://www.uglyducklinghouse.com/czechoslovakian-cookies-recipe/",
+      "tags": [
+        "cookies",
+        "bars",
+        "christmas",
+        "baking"
+      ],
+      "ingredients": "1/2 lb butter, softened\n1 cup sugar\n2 eggs\n2 cups all-purpose flour\n1 cup walnuts, chopped\n1/2 to 1 cup strawberry jam",
+      "steps": "1. Grease an 8x8 pan and send this recipe. It preheats to 350F on the top and bottom elements, rack 3, then bakes for 60 minutes.\n\n2. Cream the butter and sugar, beat in the eggs, then add the flour slowly on low. The dough gets very stiff, so a stand mixer on low is easiest. Finish by hand if it struggles. The family's traditional way is simply to mix everything in one bowl, and the author says both ways make a good cookie.\n\n3. Mix in the walnuts, keeping a small handful back for the top.\n\n4. Press half the dough into the pan in an even layer. It is sticky, so damp hands help.\n\n5. Spread a little more than half the jam over it. Half to two thirds is fine. The layers merge as it bakes, so it does not need to be neat.\n\n6. Spread the rest of the dough over the jam. Pressing it out in pieces with damp hands is easier than spreading it.\n\n7. Spread the remaining jam thinly over the top. It thickens in the oven and holds the nuts on as the dough puffs.\n\n8. Scatter the reserved nuts lightly over the top.\n\n9. Put the pan in as soon as the oven is preheated and bake 60 minutes.\n\n10. Cool completely on a wire rack, then cut into squares.",
+      "notes": "From Ugly Duckling House: Sarah's grandmother's Christmas cookie bar, crumbly and buttery with layers of strawberry jam.\n\nWALNUTS. The recipe card lists 1 cup and later says to top with 'more' chopped nuts, without saying where the cup goes. The post's comments make clear the nuts are mixed into the dough, so that is how the steps read, with a handful saved for the top. How much to save is a guess. The card doesn't say. Pecans are the author's suggested swap.\n\nJAM. Strawberry jam or preserves, or raspberry jam. The 1/2 to 1 cup range is the author's.\n\nEGGS. The handwritten card called for yolks only. The author's mother has made it both ways and noticed no real difference, so the card online uses whole eggs.\n\nPAN. The handwritten original was a double batch for a larger pan. The author later corrected it to 8x8 for this amount. A commenter agrees that a bigger pan makes the layers too thin. Double everything for a 9x13.\n\nTHE OVEN. 350F on the top and bottom elements, no convection, rack 3, 60 minutes: an ordinary home oven, which is what the recipe assumes. Not yet tested with this recipe. The nuts sit on top for a full hour. If they darken too early, try the Ultimate banana nut bread approach: top and bottom for the first 45 minutes, then bottom only for the last 15. Bottom only caps at 356F, so 350F still fits.\n\nThe post gives no doneness cue beyond the hour. Note what you see on the first bake.",
+      "usesOven": true,
+      "stages": [
+        {
+          "temp": 350,
+          "unit": "F",
+          "mode": "dry",
+          "steam": "none",
+          "steamVal": 0,
+          "top": true,
+          "bottom": true,
+          "rear": false,
+          "fan": 25,
+          "vent": false,
+          "rack": 3,
+          "timer": 3600,
+          "probe": 0,
+          "hold": false
+        }
+      ]
     }
   ]
 }
