@@ -119,6 +119,14 @@ the state, just the app's 12-second timeout. Hours went into learning these.
 - **Steps:** one per paragraph, separated by blank lines. Numbered lines with
   single newlines also work. A step naming a duration ("about 60 minutes",
   "2-3 min") gets a timer button, so phrase times inside the step text.
+- **Salt is always Diamond Crystal kosher salt.** Adam uses nothing else.
+  Convert any salt the source gives by volume to a weight of Diamond Crystal
+  and write it as `4.5g Diamond Crystal kosher salt (about 1 1/2 teaspoons)`.
+  Rough densities: table salt about 6g a teaspoon, Morton kosher about 4.8g,
+  Diamond Crystal about 3g. Salt the source already gives by weight stays as
+  it is, because a gram of salt is a gram of salt. Say in `notes` what the
+  source called for. When the source doesn't say which salt it means, say so
+  in `notes` rather than guessing silently.
 - **`usesOven: false`** for anything the oven has no part in — a compound butter,
   a dressing. It skips oven validation entirely and offers no Send button.
 - **`notes`** is where the record of what to change next time lives. Preserve
